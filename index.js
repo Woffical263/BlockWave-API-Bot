@@ -40,6 +40,32 @@ const client = new Client({
 });
 
 // ========================================
+// HELPERS
+// ========================================
+
+function validImageURL(value) {
+  if (!value) return null;
+
+  try {
+    const url = new URL(value);
+
+    if (url.protocol === "https:" || url.protocol === "http:") {
+      return url.toString();
+    }
+  } catch {}
+
+  return null;
+}
+
+function formatNumber(value) {
+  const number = Number(value || 0);
+
+  return Number.isFinite(number)
+    ? number.toLocaleString("en-US")
+    : "0";
+}
+
+// ========================================
 // SLASH COMMANDS
 // ========================================
 
@@ -172,6 +198,99 @@ async function registerCommands() {
 }
 
 // ========================================
+// PROJECT API
+// ========================================
+
+async function getProject(projectID) {
+  const url =
+    `${API_BASE}/Project/${encodeURIComponent(projectID)}`;
+
+  const response = await fetch(url, {
+    headers: {
+      Accept: "application/json"
+    },
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!response.ok) {
+    if (response.status === 404) return null;
+
+    throw new Error(
+      `BlockWave API returned HTTP ${response.status}`
+    );
+  }
+
+  return await response.json();
+}
+
+// ========================================
+// PROJECT EMBED
+// ========================================
+
+function createProjectEmbed(project) {
+  const embed = new EmbedBuilder()
+    .setColor("#5865F2")
+    .setTitle(project.title || "Untitled Project")
+    .setDescription(
+      project.description?.trim() ||
+      "This project does not have a description."
+    )
+    .addFields(
+      {
+        name: "Author",
+        value: project.author_username || "Unknown",
+        inline: true
+      },
+      {
+        name: "Category",
+        value: project.category || "Uncategorized",
+        inline: true
+      },
+      {
+        name: "Type",
+        value: project.kind || "Unknown",
+        inline: true
+      },
+      {
+        name: "Views",
+        value: formatNumber(project.views),
+        inline: true
+      },
+      {
+        name: "Likes",
+        value: formatNumber(project.likes_count),
+        inline: true
+      },
+      {
+        name: "Favorites",
+        value: formatNumber(project.favorites_count),
+        inline: true
+      }
+    )
+    .setFooter({
+      text: `BlockWave Project • ID: ${project.id}`
+    })
+    .setTimestamp();
+
+  const thumbnail = validImageURL(project.thumbnail_url);
+
+  if (thumbnail) {
+    embed.setImage(thumbnail);
+  }
+
+  const avatar = validImageURL(project.author_avatar);
+
+  if (avatar) {
+    embed.setAuthor({
+      name: project.author_username || "BlockWave User",
+      iconURL: avatar
+    });
+  }
+
+  return embed;
+}
+
+// ========================================
 // HELP EMBED
 // ========================================
 
@@ -223,6 +342,45 @@ client.on(Events.InteractionCreate, async interaction => {
   const command = interaction.commandName;
 
   try {
+
+    // PROJECT
+
+    if (command === "project") {
+      const projectID = interaction.options.getString("id");
+
+      await interaction.deferReply();
+
+      let project;
+
+      try {
+        project = await getProject(projectID);
+      } catch (error) {
+        console.error("Project API error:", error);
+
+        return interaction.editReply(
+          "BlockWave's API is currently unavailable. Please try again later."
+        );
+      }
+
+      if (!project) {
+        return interaction.editReply(
+          "I couldn't find a project with that ID."
+        );
+      }
+
+      if (project.status !== "published") {
+        return interaction.editReply(
+          "This project is not publicly available."
+        );
+      }
+
+      const embed = createProjectEmbed(project);
+
+      return interaction.editReply({
+        embeds: [embed]
+      });
+    }
+
     // PING
 
     if (command === "ping") {
@@ -280,10 +438,9 @@ client.on(Events.InteractionCreate, async interaction => {
       return interaction.reply({ embeds: [embed] });
     }
 
-    // API COMMAND PLACEHOLDERS
+    // REMAINING API COMMANDS
 
     const apiCommands = [
-      "project",
       "latest",
       "search",
       "featured",
@@ -326,7 +483,6 @@ client.once(Events.ClientReady, readyClient => {
     `BlockWave Bot is online as ${readyClient.user.tag}`
   );
 
-  // Register commands after successful login.
   registerCommands();
 });
 
