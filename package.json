@@ -1,0 +1,13 @@
+{
+  "name": "blockwave-discord-bot",
+  "version": "1.0.0",
+  "description": "Official community utility bot for BlockWave",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.21.0",
+    "dotenv": "^16.4.7"
+  }
+}
